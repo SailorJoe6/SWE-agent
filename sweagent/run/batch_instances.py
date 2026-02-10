@@ -168,14 +168,14 @@ class SimpleBatchInstance(BaseModel):
 
     # todo: Maybe populate extra fields?
     @classmethod
-    def from_swe_bench(cls, instance: dict[str, Any]) -> Self:
+    def from_swe_bench(cls, instance: dict[str, Any], arch: str = "x86_64") -> Self:
         """Convert instances from the classical SWE-bench dataset to the `SimpleBatchInstance` format."""
         iid = instance["instance_id"]
         image_name = instance.get("image_name", None)
         if image_name is None:
             # Docker doesn't allow double underscore, so we replace them with a magic token
             id_docker_compatible = iid.replace("__", "_1776_")
-            image_name = f"docker.io/swebench/sweb.eval.x86_64.{id_docker_compatible}:latest".lower()
+            image_name = f"docker.io/swebench/sweb.eval.{arch}.{id_docker_compatible}:latest".lower()
         extra_fields = {}
         if "image_assets" in instance:
             issue_images = json.loads(instance["image_assets"])["problem_statement"]
@@ -280,6 +280,9 @@ class SWEBenchInstances(BaseModel, AbstractInstanceSource):
 
     split: Literal["dev", "test"] = "dev"
 
+    arch: Literal["x86_64", "arm64"] = "x86_64"
+    """Architecture for Docker images (x86_64 or arm64)"""
+
     deployment: DeploymentConfig = Field(
         default_factory=lambda: DockerDeploymentConfig(image="python:3.11"),
     )
@@ -325,10 +328,11 @@ class SWEBenchInstances(BaseModel, AbstractInstanceSource):
         ds: list[dict[str, Any]] = load_dataset(self._get_dataset_path(), split=self.split)  # type: ignore
 
         if isinstance(self.deployment, DockerDeploymentConfig):
-            self.deployment.platform = "linux/amd64"
+            # Set platform based on architecture
+            self.deployment.platform = "linux/arm64" if self.arch == "arm64" else "linux/amd64"
 
         instances = [
-            SimpleBatchInstance.from_swe_bench(instance).to_full_batch_instance(self.deployment) for instance in ds
+            SimpleBatchInstance.from_swe_bench(instance, arch=self.arch).to_full_batch_instance(self.deployment) for instance in ds
         ]
         return _filter_batch_items(instances, filter_=self.filter, slice_=self.slice, shuffle=self.shuffle)
 
